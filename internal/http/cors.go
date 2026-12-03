@@ -7,12 +7,12 @@ import (
 )
 
 // corsMiddleware lets browser apps served from allowedOrigins call this API.
-// Tokens travel in the Authorization header, never in cookies, so
-// credentialed CORS is not enabled. An empty list disables CORS entirely:
+// The API has no accounts or cookies, so credentialed CORS is not enabled. An
+// empty list disables CORS entirely:
 // no headers are sent and browsers block cross-origin calls.
 //
-// It must run before any auth middleware: preflight requests carry no token
-// and are answered here, and error responses (e.g. 401) must still carry
+// It must run before the other middlewares: preflight requests are answered
+// here, and error responses (e.g. 429) must still carry
 // Access-Control-Allow-Origin so the browser app can read them.
 func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
 	allowed := make(map[string]struct{}, len(allowedOrigins))
@@ -32,8 +32,8 @@ func corsMiddleware(allowedOrigins []string) gin.HandlerFunc {
 		if _, ok := allowed[origin]; ok {
 			h.Set("Access-Control-Allow-Origin", origin)
 			if preflight {
-				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+				h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+				h.Set("Access-Control-Allow-Headers", "Content-Type")
 				h.Set("Access-Control-Max-Age", "600")
 			}
 		}

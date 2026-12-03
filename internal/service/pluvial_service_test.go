@@ -9,17 +9,11 @@ import (
 	"github.com/Davi-OS/rain-saver/internal/repository"
 )
 
-func newTestEndereco() *domain.Endereco {
-	return &domain.Endereco{UserID: "user-1", Logradouro: "Av. Paulista", Number: "1000", Latitude: -23.5, Longitude: -46.6}
-}
-
 func testStation() *domain.WeatherStation {
 	return &domain.WeatherStation{Code: "A701", Name: "SAO PAULO - MIRANTE", Latitude: -23.4977, Longitude: -46.6202}
 }
 
 func TestPluvialService_CalculateComputesCapturedLiters(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	economyRepo := newFakePluvialEconomyRepository()
 	stations := &fakeWeatherStationRepository{
 		station:    testStation(),
 		distanceKm: 8.456,
@@ -28,11 +22,9 @@ func TestPluvialService_CalculateComputesCapturedLiters(t *testing.T) {
 			{StationCode: "A701", Year: 2026, Month: 2, RainfallMM: 5},
 		},
 	}
-	svc := NewPluvialService(enderecoRepo, economyRepo, stations)
+	svc := NewPluvialService(stations)
 
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
-	pe, err := svc.Calculate(context.Background(), e.ID, e.UserID, 100)
+	pe, err := svc.Calculate(context.Background(), -23.5, -46.6, 100)
 	if err != nil {
 		t.Fatalf("Calculate() error = %v", err)
 	}
@@ -57,40 +49,10 @@ func TestPluvialService_CalculateComputesCapturedLiters(t *testing.T) {
 	}
 }
 
-func TestPluvialService_CalculateReturnsNotFoundForWrongOwner(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	economyRepo := newFakePluvialEconomyRepository()
-	stations := &fakeWeatherStationRepository{station: testStation()}
-	svc := NewPluvialService(enderecoRepo, economyRepo, stations)
-
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
-	if _, err := svc.Calculate(context.Background(), e.ID, "someone-else", 100); !errors.Is(err, ErrEnderecoNotFound) {
-		t.Errorf("Calculate() error = %v, want ErrEnderecoNotFound", err)
-	}
-}
-
 func TestPluvialService_CalculateReturnsErrNoStationAvailable(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	economyRepo := newFakePluvialEconomyRepository()
-	stations := &fakeWeatherStationRepository{nearestErr: repository.ErrNotFound}
-	svc := NewPluvialService(enderecoRepo, economyRepo, stations)
+	svc := NewPluvialService(&fakeWeatherStationRepository{nearestErr: repository.ErrNotFound})
 
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
-	if _, err := svc.Calculate(context.Background(), e.ID, e.UserID, 100); !errors.Is(err, ErrNoStationAvailable) {
+	if _, err := svc.Calculate(context.Background(), -23.5, -46.6, 100); !errors.Is(err, ErrNoStationAvailable) {
 		t.Errorf("Calculate() error = %v, want ErrNoStationAvailable", err)
-	}
-}
-
-func TestPluvialService_LatestReturnsNotFoundWhenNoneCalculated(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	economyRepo := newFakePluvialEconomyRepository()
-	svc := NewPluvialService(enderecoRepo, economyRepo, &fakeWeatherStationRepository{})
-
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
-	if _, err := svc.Latest(context.Background(), e.ID, e.UserID); err == nil {
-		t.Error("Latest() error = nil, want a not-found error")
 	}
 }

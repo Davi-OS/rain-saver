@@ -6,9 +6,6 @@ import (
 )
 
 type SolarEconomy struct {
-	ID          string
-	EnderecoID  string
-	UserID      string
 	PanelPowerW float64
 	PanelCount  int
 	SystemKWp   float64
@@ -31,12 +28,10 @@ type SolarEconomy struct {
 }
 
 type SolarMonthlyGeneration struct {
-	ID             string
-	SolarEconomyID string
-	Year           int
-	Month          int
-	AvgDailyKWhM2  float64
-	GeneratedKWh   float64
+	Year          int
+	Month         int
+	AvgDailyKWhM2 float64
+	GeneratedKWh  float64
 }
 
 // MonthSavingsBRL is what the month's generation is worth at the entered

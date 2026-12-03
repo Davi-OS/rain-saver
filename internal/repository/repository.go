@@ -9,26 +9,6 @@ import (
 
 var ErrNotFound = errors.New("repository: not found")
 
-type EnderecoRepository interface {
-	Create(ctx context.Context, e *domain.Endereco) (*domain.Endereco, error)
-	GetByID(ctx context.Context, id string) (*domain.Endereco, error)
-	ListByUserID(ctx context.Context, userID string) ([]domain.Endereco, error)
-	// Delete removes the address only if it belongs to userID, returning
-	// ErrNotFound otherwise — ownership is enforced in the SQL WHERE clause
-	// rather than as a separate lookup, to avoid a TOCTOU gap.
-	Delete(ctx context.Context, id, userID string) error
-}
-
-type PluvialEconomyRepository interface {
-	// Create persists the parent row and all month rows in a single
-	// transaction and returns the fully populated result.
-	Create(ctx context.Context, pe *domain.PluvialEconomy, months []domain.PluvialMonthlyCaptation) (*domain.PluvialEconomy, error)
-	// GetLatestByEnderecoID returns the most recently created calculation
-	// for the address, with MonthlyCaptation populated, or ErrNotFound if
-	// none has ever been run.
-	GetLatestByEnderecoID(ctx context.Context, enderecoID string) (*domain.PluvialEconomy, error)
-}
-
 type WeatherStationRepository interface {
 	// Nearest returns the closest station to the given coordinates (via a
 	// Haversine distance computed in SQL) and the distance in km.
@@ -51,14 +31,4 @@ type WeatherStationRepository interface {
 	// List returns every registered station, ordered by code. Empty (not
 	// ErrNotFound) when none is registered.
 	List(ctx context.Context) ([]domain.WeatherStation, error)
-}
-
-type SolarEconomyRepository interface {
-	// Create persists the parent row and all month rows in a single
-	// transaction and returns the fully populated result.
-	Create(ctx context.Context, se *domain.SolarEconomy, months []domain.SolarMonthlyGeneration) (*domain.SolarEconomy, error)
-	// GetLatestByEnderecoID returns the most recently created calculation
-	// for the address, with MonthlyGeneration populated, or ErrNotFound if
-	// none has ever been run.
-	GetLatestByEnderecoID(ctx context.Context, enderecoID string) (*domain.SolarEconomy, error)
 }

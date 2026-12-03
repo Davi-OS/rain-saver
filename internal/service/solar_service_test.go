@@ -10,8 +10,6 @@ import (
 )
 
 func TestSolarService_CalculateComputesGeneration(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	economyRepo := newFakeSolarEconomyRepository()
 	stations := &fakeWeatherStationRepository{
 		station:    testStation(),
 		distanceKm: 8.456,
@@ -20,12 +18,10 @@ func TestSolarService_CalculateComputesGeneration(t *testing.T) {
 			{StationCode: "A701", Year: 2024, Month: 2, AvgDailyKWhM2: 4.123}, // leap year: 29 days
 		},
 	}
-	svc := NewSolarService(enderecoRepo, economyRepo, stations)
-
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
+	svc := NewSolarService(stations)
 
 	// 10 panels of 550 W = 5.5 kWp.
-	se, err := svc.Calculate(context.Background(), e.ID, e.UserID, 550, 10, nil)
+	se, err := svc.Calculate(context.Background(), -23.5, -46.6, 550, 10, nil)
 	if err != nil {
 		t.Fatalf("Calculate() error = %v", err)
 	}
@@ -58,16 +54,13 @@ func TestSolarService_CalculateComputesGeneration(t *testing.T) {
 }
 
 func TestSolarService_CalculateRecordsTheTariff(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
 	stations := &fakeWeatherStationRepository{
 		station: testStation(),
 		solar:   []domain.StationMonthlySolar{{StationCode: "A701", Year: 2025, Month: 4, AvgDailyKWhM2: 5}},
 	}
-	svc := NewSolarService(enderecoRepo, newFakeSolarEconomyRepository(), stations)
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
+	svc := NewSolarService(stations)
 	tariff := 0.95
-	se, err := svc.Calculate(context.Background(), e.ID, e.UserID, 550, 10, &tariff)
+	se, err := svc.Calculate(context.Background(), -23.5, -46.6, 550, 10, &tariff)
 	if err != nil {
 		t.Fatalf("Calculate() error = %v", err)
 	}
@@ -80,35 +73,10 @@ func TestSolarService_CalculateRecordsTheTariff(t *testing.T) {
 	}
 }
 
-func TestSolarService_CalculateReturnsNotFoundForWrongOwner(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	svc := NewSolarService(enderecoRepo, newFakeSolarEconomyRepository(), &fakeWeatherStationRepository{station: testStation()})
-
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
-	if _, err := svc.Calculate(context.Background(), e.ID, "someone-else", 550, 1, nil); !errors.Is(err, ErrEnderecoNotFound) {
-		t.Errorf("Calculate() error = %v, want ErrEnderecoNotFound", err)
-	}
-}
-
 func TestSolarService_CalculateReturnsErrNoSolarStationAvailable(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	svc := NewSolarService(enderecoRepo, newFakeSolarEconomyRepository(), &fakeWeatherStationRepository{nearestErr: repository.ErrNotFound})
+	svc := NewSolarService(&fakeWeatherStationRepository{nearestErr: repository.ErrNotFound})
 
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
-	if _, err := svc.Calculate(context.Background(), e.ID, e.UserID, 550, 1, nil); !errors.Is(err, ErrNoSolarStationAvailable) {
+	if _, err := svc.Calculate(context.Background(), -23.5, -46.6, 550, 1, nil); !errors.Is(err, ErrNoSolarStationAvailable) {
 		t.Errorf("Calculate() error = %v, want ErrNoSolarStationAvailable", err)
-	}
-}
-
-func TestSolarService_LatestReturnsNotFoundWhenNoneCalculated(t *testing.T) {
-	enderecoRepo := newFakeEnderecoRepository()
-	svc := NewSolarService(enderecoRepo, newFakeSolarEconomyRepository(), &fakeWeatherStationRepository{})
-
-	e, _ := enderecoRepo.Create(context.Background(), newTestEndereco())
-
-	if _, err := svc.Latest(context.Background(), e.ID, e.UserID); !errors.Is(err, repository.ErrNotFound) {
-		t.Errorf("Latest() error = %v, want repository.ErrNotFound", err)
 	}
 }
