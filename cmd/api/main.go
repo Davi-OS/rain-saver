@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Davi-OS/go-auth-sdk/authsdk"
-
 	"github.com/Davi-OS/rain-saver/internal/config"
 	"github.com/Davi-OS/rain-saver/internal/geocoding"
 	rainhttp "github.com/Davi-OS/rain-saver/internal/http"
@@ -29,27 +27,14 @@ func main() {
 	}
 	defer pool.Close()
 
-	authClient, err := authsdk.New(ctx, authsdk.Config{
-		BaseURL:  cfg.AuthServiceBaseURL,
-		Audience: "rain-saver",
-		Issuer:   cfg.AuthIssuer,
-	})
-	if err != nil {
-		log.Fatalf("connect to auth service: %v", err)
-	}
-	defer authClient.Close()
-
-	enderecoRepo := postgres.NewEnderecoRepository(pool)
-	economyRepo := postgres.NewPluvialEconomyRepository(pool)
 	stationRepo := postgres.NewWeatherStationRepository(pool)
-	solarRepo := postgres.NewSolarEconomyRepository(pool)
 
-	enderecoSvc := service.NewEnderecoService(enderecoRepo, geocoding.NewNominatim(cfg.GeocoderURL, cfg.GeocoderUserAgent))
-	pluvialSvc := service.NewPluvialService(enderecoRepo, economyRepo, stationRepo)
-	solarSvc := service.NewSolarService(enderecoRepo, solarRepo, stationRepo)
+	geocodeSvc := service.NewGeocodeService(geocoding.NewNominatim(cfg.GeocoderURL, cfg.GeocoderUserAgent))
+	pluvialSvc := service.NewPluvialService(stationRepo)
+	solarSvc := service.NewSolarService(stationRepo)
 	stationSvc := service.NewStationService(stationRepo)
 
-	handler := rainhttp.NewServer(enderecoSvc, pluvialSvc, solarSvc, stationSvc, authClient, cfg.CORSAllowedOrigins)
+	handler := rainhttp.NewServer(geocodeSvc, pluvialSvc, solarSvc, stationSvc, cfg.CORSAllowedOrigins)
 
 	httpServer := &http.Server{
 		Addr:         cfg.Addr(),

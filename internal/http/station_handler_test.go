@@ -25,7 +25,7 @@ func (s stubStationRepo) List(context.Context) ([]domain.WeatherStation, error) 
 }
 
 func newStationServer(repo stubStationRepo) http.Handler {
-	return rainhttp.NewServer(nil, nil, nil, service.NewStationService(repo), nil, nil)
+	return rainhttp.NewServer(nil, nil, nil, service.NewStationService(repo), nil)
 }
 
 func TestListStations_PublicAndShaped(t *testing.T) {

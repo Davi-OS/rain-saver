@@ -12,7 +12,7 @@ func newCORSTestRouter(allowed []string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(corsMiddleware(allowed))
-	// Stands in for an auth-protected route: preflights must never reach it.
+	// Stands in for a route that fails: preflights must never reach it.
 	r.GET("/protected", func(c *gin.Context) { c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"}) })
 	return r
 }
@@ -28,7 +28,7 @@ func TestCORS(t *testing.T) {
 		}
 		if reqMethod != "" {
 			req.Header.Set("Access-Control-Request-Method", reqMethod)
-			req.Header.Set("Access-Control-Request-Headers", "authorization,content-type")
+			req.Header.Set("Access-Control-Request-Headers", "content-type")
 		}
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
@@ -43,7 +43,7 @@ func TestCORS(t *testing.T) {
 		if got := w.Header().Get("Access-Control-Allow-Origin"); got != app {
 			t.Errorf("Allow-Origin = %q, want %q", got, app)
 		}
-		if got := w.Header().Get("Access-Control-Allow-Headers"); got != "Authorization, Content-Type" {
+		if got := w.Header().Get("Access-Control-Allow-Headers"); got != "Content-Type" {
 			t.Errorf("Allow-Headers = %q", got)
 		}
 		if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "" {

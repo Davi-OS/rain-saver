@@ -9,11 +9,11 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Davi-OS/rain-saver/internal/domain"
-	"github.com/Davi-OS/rain-saver/internal/repository"
 	"github.com/Davi-OS/rain-saver/internal/service"
 )
 
 type solarCalculationRequest struct {
+	coordinates
 	PanelPowerW float64 `json:"panel_power_w" binding:"required,gt=0,lte=1000"`
 	PanelCount  int     `json:"panel_count" binding:"required,gte=1,lte=1000"`
 	// TariffBRLPerKWh is optional; savings are only reported when it is set.
@@ -29,8 +29,6 @@ type monthlyGenerationResponse struct {
 }
 
 type solarEconomyResponse struct {
-	ID                   string                      `json:"id"`
-	EnderecoID           string                      `json:"endereco_id"`
 	PanelPowerW          float64                     `json:"panel_power_w"`
 	PanelCount           int                         `json:"panel_count"`
 	SystemKWp            float64                     `json:"system_kwp"`
@@ -75,8 +73,6 @@ func solarEconomyToResponse(se *domain.SolarEconomy) solarEconomyResponse {
 		}
 	}
 	return solarEconomyResponse{
-		ID:                   se.ID,
-		EnderecoID:           se.EnderecoID,
 		PanelPowerW:          se.PanelPowerW,
 		PanelCount:           se.PanelCount,
 		SystemKWp:            se.SystemKWp,
@@ -96,45 +92,15 @@ func solarEconomyToResponse(se *domain.SolarEconomy) solarEconomyResponse {
 }
 
 func (s *Server) handleCalculateSolarEconomy(c *gin.Context) {
-	userID, ok := UserIDFromContext(c)
-	if !ok {
-		writeError(c, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
 	var req solarCalculationRequest
 	if err := decodeJSON(c, &req); err != nil {
 		writeError(c, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	se, err := s.solar.Calculate(c.Request.Context(), c.Param("id"), userID, req.PanelPowerW, req.PanelCount, req.TariffBRLPerKWh)
-	if errors.Is(err, service.ErrEnderecoNotFound) {
-		writeError(c, http.StatusNotFound, "endereco not found")
-		return
-	}
+	se, err := s.solar.Calculate(c.Request.Context(), *req.Latitude, *req.Longitude, req.PanelPowerW, req.PanelCount, req.TariffBRLPerKWh)
 	if errors.Is(err, service.ErrNoSolarStationAvailable) {
 		writeError(c, http.StatusServiceUnavailable, "no weather station with solar data available")
-		return
-	}
-	if err != nil {
-		writeError(c, http.StatusInternalServerError, "internal error")
-		return
-	}
-
-	writeJSON(c, http.StatusCreated, solarEconomyToResponse(se))
-}
-
-func (s *Server) handleGetLatestSolarEconomy(c *gin.Context) {
-	userID, ok := UserIDFromContext(c)
-	if !ok {
-		writeError(c, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
-	se, err := s.solar.Latest(c.Request.Context(), c.Param("id"), userID)
-	if errors.Is(err, service.ErrEnderecoNotFound) || errors.Is(err, repository.ErrNotFound) {
-		writeError(c, http.StatusNotFound, "no solar economy calculated for this endereco")
 		return
 	}
 	if err != nil {

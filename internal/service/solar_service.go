@@ -17,16 +17,14 @@ const (
 )
 
 type SolarService struct {
-	enderecos repository.EnderecoRepository
-	economies repository.SolarEconomyRepository
-	stations  repository.WeatherStationRepository
+	stations repository.WeatherStationRepository
 }
 
-func NewSolarService(enderecos repository.EnderecoRepository, economies repository.SolarEconomyRepository, stations repository.WeatherStationRepository) *SolarService {
-	return &SolarService{enderecos: enderecos, economies: economies, stations: stations}
+func NewSolarService(stations repository.WeatherStationRepository) *SolarService {
+	return &SolarService{stations: stations}
 }
 
-// Calculate estimates a photovoltaic system's generation at the address
+// Calculate estimates a photovoltaic system's generation at the coordinates
 // from the nearest INMET station with solar data, over its last 12 compiled
 // months. Each month's average daily irradiation (kWh/m²/day) equals its
 // peak sun hours, since panels are rated at 1000 W/m², so:
@@ -35,17 +33,10 @@ func NewSolarService(enderecos repository.EnderecoRepository, economies reposito
 //
 // Irradiation is measured on the horizontal plane; panel tilt and
 // orientation are not modelled. tariffBRLPerKWh is optional and only
-// recorded: savings are derived from it when the result is read. Persists the result like PluvialService.
-// Returns ErrEnderecoNotFound if the address doesn't exist or doesn't
-// belong to userID, or ErrNoSolarStationAvailable if no station has solar
-// data.
-func (s *SolarService) Calculate(ctx context.Context, enderecoID, userID string, panelPowerW float64, panelCount int, tariffBRLPerKWh *float64) (*domain.SolarEconomy, error) {
-	e, err := ownedEndereco(ctx, s.enderecos, enderecoID, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	station, distanceKm, err := s.stations.NearestWithSolar(ctx, e.Latitude, e.Longitude)
+// recorded: savings are derived from it when the result is read. Nothing is
+// stored. Returns ErrNoSolarStationAvailable if no station has solar data.
+func (s *SolarService) Calculate(ctx context.Context, latitude, longitude, panelPowerW float64, panelCount int, tariffBRLPerKWh *float64) (*domain.SolarEconomy, error) {
+	station, distanceKm, err := s.stations.NearestWithSolar(ctx, latitude, longitude)
 	if errors.Is(err, repository.ErrNotFound) {
 		return nil, ErrNoSolarStationAvailable
 	}
@@ -61,14 +52,13 @@ func (s *SolarService) Calculate(ctx context.Context, enderecoID, userID string,
 	systemKWp := panelPowerW * float64(panelCount) / 1000
 	now := time.Now().UTC()
 	se := &domain.SolarEconomy{
-		EnderecoID:  e.ID,
-		UserID:      userID,
 		PanelPowerW: panelPowerW,
 		PanelCount:  panelCount,
 		SystemKWp:   systemKWp,
 		LossFactor:  solarLossFactor,
 		PeriodStart: now.AddDate(-1, 0, 0),
 		PeriodEnd:   now,
+		CreatedAt:   now,
 		StationCode: station.Code,
 		DistanceKm:  roundToTwoDecimals(distanceKm),
 
@@ -86,17 +76,8 @@ func (s *SolarService) Calculate(ctx context.Context, enderecoID, userID string,
 		}
 	}
 
-	return s.economies.Create(ctx, se, months)
-}
-
-// Latest returns the most recent calculation for the address. Returns
-// ErrEnderecoNotFound if the address doesn't exist or doesn't belong to
-// userID, or repository.ErrNotFound if none has ever been run.
-func (s *SolarService) Latest(ctx context.Context, enderecoID, userID string) (*domain.SolarEconomy, error) {
-	if _, err := ownedEndereco(ctx, s.enderecos, enderecoID, userID); err != nil {
-		return nil, err
-	}
-	return s.economies.GetLatestByEnderecoID(ctx, enderecoID)
+	se.MonthlyGeneration = months
+	return se, nil
 }
 
 func daysInMonth(year, month int) int {

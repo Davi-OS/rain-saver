@@ -4,7 +4,8 @@
 > `https://ca-rainsaver.lemonmoss-8726f7e4.northcentralus.azurecontainerapps.io`
 > (imagem `v0.1.0`), com o banco `psql-rainsaver-prod-f0eea6` e o job
 > `job-inmet-ingestor`, que já carregou 2025 e o parcial de 2026 (até setembro).
-> O sistema `rain-saver` está cadastrado no auth. As variáveis ficam em
+> A versão publicada ainda é a com login. A API pública deste guia entra no próximo release;
+> publique o front sem login junto, porque o antigo deixa de funcionar. As variáveis ficam em
 > `~/.rainsaver-azure-env.sh` e os segredos no cofre do auth, em
 > `~/.auth-azure-secrets/rainsaver/`.
 
@@ -12,9 +13,9 @@
 
 ```
 Front (GitHub Pages, https://davi-os.github.io)
-   │ HTTPS + Bearer token (CORS)
+   │ HTTPS (CORS)
    ▼
-Container App "ca-rainsaver" (0–1 réplica)  ──JWKS + /revocations──▶  ca-auth (go-auth-service)
+Container App "ca-rainsaver" (0–1 réplica)
    │  secret: DATABASE_URL (sslmode=require)
    ▼
 PostgreSQL Flexible Server "psql-rainsaver-prod-<hex>" (B1ms, 32 GB)
@@ -26,15 +27,14 @@ Ambiente: cae-auth-prod (o mesmo do auth)   Logs: log-auth-prod
 
 Decisões deste deploy:
 
-1. **Servidor Postgres próprio**, separado do auth. O isolamento é total, e o custo é de ~US$ 16/mês, porque a conta gratuita só cobre um B1ms, o do auth.
-2. **Mesmo ambiente do auth (`cae-auth-prod`).** A assinatura só aceita **um** Container Apps Environment por região (`MaxNumberOfRegionalEnvironmentsInSubExceeded`). Por isso a app e o job ficam no `rg-rainsaver-prod`, mas rodam no ambiente do `rg-auth-prod`, o que a Azure permite entre resource groups. Os logs vão para o `log-auth-prod`. Para ter um ambiente separado, seria preciso pedir aumento de cota (Quotas no portal) ou usar outra região.
-3. **Imagens públicas no Docker Hub.** Elas não têm segredos, e o SDK do auth é público ([`go-auth-sdk`](https://github.com/Davi-OS/go-auth-sdk)). Assim o build não precisa de credencial do GitHub e a Azure não precisa de token do registry.
-4. **Escala a zero** (`minReplicas: 0`). Parada, a app não custa nada, e a primeira requisição leva ~2 s a mais. A réplica é uma só (`maxReplicas: 1`) porque o Nominatim público aceita no máximo 1 req/s.
-5. **Firewall em vez de VNet** e **secrets direto na app**, pelos mesmos motivos do auth (veja o `docs/DEPLOY_AZURE.md` do go-auth-service): as migrations rodam com `psql` da sua máquina.
+1. **Servidor Postgres próprio**, ~US$ 16/mês (a conta gratuita só cobre um B1ms, já usado pelo auth).
+2. **Ambiente `cae-auth-prod`**, criado no deploy do go-auth-service. A API não depende mais do auth, só do ambiente. A assinatura só aceita **um** Container Apps Environment por região (`MaxNumberOfRegionalEnvironmentsInSubExceeded`). Por isso a app e o job ficam no `rg-rainsaver-prod`, mas rodam no ambiente do `rg-auth-prod`, o que a Azure permite entre resource groups. Os logs vão para o `log-auth-prod`. Para ter um ambiente separado, seria preciso pedir aumento de cota (Quotas no portal) ou usar outra região.
+3. **Imagens públicas no Docker Hub.** Elas não têm segredos. Assim o build não precisa de credencial do GitHub e a Azure não precisa de token do registry.
+4. **Escala a zero** (`minReplicas: 0`). Parada, a app não custa nada, e a primeira requisição leva ~2 s a mais. A réplica é uma só (`maxReplicas: 1`) porque o Nominatim público aceita no máximo 1 req/s e o rate limit por IP fica em memória.
+5. **Firewall em vez de VNet** e **secrets direto na app**, pelos mesmos motivos do go-auth-service (veja o `docs/DEPLOY_AZURE.md` do go-auth-service): as migrations rodam com `psql` da sua máquina.
 
 ## 0. Pré-requisitos
 
-- O auth no ar, porque o rain-saver busca o JWKS no boot e encerra se não conseguir. Se ele estiver pausado, retome-o antes (passo 10 do guia do auth).
 - Ferramentas: `az` (com a extensão `containerapp`), Docker e `jq`. O `psql` roda via Docker.
 - O cofre do auth montado em `~/.auth-azure-secrets`.
 - `docker login -u davios18` com um token **Read & Write**, só para o push.
@@ -51,20 +51,10 @@ JOB=job-inmet-ingestor
 DOCKERHUB_USER=davios18
 IMAGE=docker.io/$DOCKERHUB_USER/rain-saver:v0.1.0
 INGESTOR_IMAGE=docker.io/$DOCKERHUB_USER/inmet-rain-ingestor:v0.1.0
-AUTH_URL=https://ca-auth.lemonmoss-8726f7e4.northcentralus.azurecontainerapps.io
 FRONT_ORIGIN=https://davi-os.github.io
 INMET_BASE_URL=https://portal.inmet.gov.br/uploads/dadoshistoricos
 SECRETS=~/.auth-azure-secrets/rainsaver
 psql() { docker run --rm -i --network host -v "$PWD:/work:ro" -w /work postgres:16-alpine psql "$@"; }
-```
-
-## 1. Cadastrar o sistema no auth
-
-Isso é feito uma vez, por um platform admin, com o `deploy/auth-system.json` (os curls estão na seção 5 do README). O cadastro também libera o CORS do auth para as `web_origins` do spec (`https://davi-os.github.io`). Para conferir sem credenciais:
-
-```sh
-curl -s -o /dev/null -D - -X OPTIONS $AUTH_URL/login -H "Origin: $FRONT_ORIGIN" \
-  -H 'Access-Control-Request-Method: POST' | grep -i access-control-allow-origin
 ```
 
 ## 2. Grupo de recursos e banco
@@ -85,7 +75,7 @@ az postgres flexible-server parameter set -g $RG -s $PG --name azure.extensions 
 
 Crie o orçamento no portal (Cost Management → Budgets): escopo `rg-rainsaver-prod`, US$ 30/mês.
 
-Usuário e banco da aplicação (o `ALTER SCHEMA` é necessário na Azure, como no auth):
+Usuário e banco da aplicação (o `ALTER SCHEMA` é necessário na Azure):
 
 ```sh
 H=$PG.postgres.database.azure.com
@@ -144,8 +134,6 @@ properties:
         env:
           - { name: PORT, value: "8081" }
           - { name: DATABASE_URL, secretRef: database-url }
-          - { name: AUTH_SERVICE_BASE_URL, value: "$AUTH_URL" }
-          - { name: AUTH_ISSUER, value: "$AUTH_URL" }
           - { name: CORS_ALLOWED_ORIGINS, value: "$FRONT_ORIGIN" }
           - { name: GEOCODER_URL, value: "https://nominatim.openstreetmap.org" }
           - { name: GEOCODER_USER_AGENT, value: "rain-saver (+https://github.com/Davi-OS/rain-saver)" }
@@ -159,7 +147,7 @@ shred -u $Y
 RS_URL=https://$(az containerapp show -n $APP -g $RG --query properties.configuration.ingress.fqdn -o tsv)
 ```
 
-- **Startup:** o binário conecta no banco e busca o JWKS e as revogações do auth **antes** de abrir a porta. O startup probe dá 30 s. Se o auth estiver fora, os logs mostram `authsdk: fetch jwks` e a réplica não sobe.
+- **Startup:** o binário conecta no banco antes de abrir a porta. O startup probe dá 30 s.
 - **Sem `/readyz`:** o rain-saver só tem `/healthz`, que não toca no banco. Uma queda do Postgres aparece como 5xx nas rotas, sem reiniciar o container.
 
 ## 6. Job do ingestor
@@ -183,12 +171,14 @@ Use `--args="-year=..."`, com `=`: na forma `--args "-year=..."`, o `az` lê o v
 
 ```sh
 curl -s $RS_URL/healthz                     # {"status":"ok"} (a 1ª chamada acorda a réplica)
-curl -s $RS_URL/enderecos -w ' %{http_code}\n'   # 401: exige token
-curl -s -o /dev/null -D - -X OPTIONS $RS_URL/enderecos -H "Origin: $FRONT_ORIGIN" \
-  -H 'Access-Control-Request-Method: GET' -H 'Access-Control-Request-Headers: authorization' | grep -i access-control
+curl -s $RS_URL/estacoes | head -c 200; echo
+curl -s $RS_URL/pluvial-economy -H 'Content-Type: application/json' \
+  -d '{"latitude":-23.55,"longitude":-46.63,"area_m2":90}'
+curl -s -o /dev/null -D - -X OPTIONS $RS_URL/geocode -H "Origin: $FRONT_ORIGIN" \
+  -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' | grep -i access-control
 ```
 
-Depois, faça o fluxo completo pelo front: login, cadastro de endereço e cálculo pluvial.
+Depois, faça o fluxo completo pelo front: salvar um endereço e rodar as duas calculadoras.
 
 ## 8. Atualizações
 
@@ -236,13 +226,11 @@ az postgres flexible-server stop -g $RG -n $PG     # pausar (a Azure religa sozi
 az postgres flexible-server start -g $RG -n $PG    # retomar
 ```
 
-Com o auth pausado, a app não consegue subir uma réplica nova, porque não acha o JWKS. Retome o auth primeiro.
-
 ## Custo estimado
 
 | Item | US$/mês |
 |---|---|
-| PostgreSQL B1ms + 32 GB | ~16 (fora da conta gratuita, que já cobre o do auth) |
+| PostgreSQL B1ms + 32 GB | ~16 (fora da conta gratuita) |
 | Container App (escala a zero) | ~0 a 2 |
 | Job (alguns minutos por ano) | ~0 |
 | **Pausado** | **~4** (armazenamento do banco) |

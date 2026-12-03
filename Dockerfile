@@ -3,8 +3,7 @@ FROM golang:1.25-alpine AS builder
 
 WORKDIR /src
 
-# Every dependency is public (the auth SDK is github.com/Davi-OS/go-auth-sdk),
-# so the build needs no credentials.
+# Every dependency is public, so the build needs no credentials.
 COPY go.mod go.sum ./
 RUN go mod download
 

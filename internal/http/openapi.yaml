@@ -2,17 +2,16 @@ openapi: 3.0.3
 info:
   title: rain-saver API
   description: >
-    Manages addresses and calculates monthly rainwater-capture savings
-    against the nearest INMET weather station's already-compiled monthly
-    rainfall, stored in our own database (populated by a separate
-    ingestion process). User accounts and login live in the separate
-    go-auth-service; every business endpoint here requires a bearer
-    access token issued for the "rain-saver" audience.
-  version: "1.0.0"
+    Public API of the RainSaver site: geocodes an address and estimates
+    monthly rainwater capture and photovoltaic generation from the nearest
+    INMET weather station (monthly data compiled by a separate ingestion
+    process). There are no accounts, and nothing about visitors is stored.
+    The POST routes are rate limited per client IP.
+  version: "2.0.0"
 servers:
   - url: http://localhost:8081
 tags:
-  - name: enderecos
+  - name: geocode
   - name: pluvial-economy
   - name: solar-economy
   - name: estacoes
@@ -22,7 +21,6 @@ paths:
     get:
       tags: [health]
       summary: Liveness/readiness probe
-      security: []
       responses:
         "200":
           description: OK
@@ -38,7 +36,6 @@ paths:
     get:
       tags: [estacoes]
       summary: List every INMET weather station we have mapped
-      security: []
       responses:
         "200":
           description: Stations ordered by code
@@ -48,133 +45,49 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Estacao"
-  /enderecos:
+  /geocode:
     post:
-      tags: [enderecos]
-      summary: Create an address for the authenticated user
-      description: >
-        latitude/longitude are optional. Without them the address is geocoded
-        (Nominatim/OpenStreetMap) from logradouro, number, cidade and estado,
-        falling back to the street without number and then to the city
-        centre; cidade and estado are then required.
+      tags: [geocode]
+      summary: Locate an address (Nominatim/OpenStreetMap)
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/EnderecoCreateRequest"
+              $ref: "#/components/schemas/GeocodeRequest"
       responses:
-        "201":
-          description: Created
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Endereco"
+                $ref: "#/components/schemas/Point"
         "400":
           $ref: "#/components/responses/BadRequest"
         "422":
-          description: No coordinates sent and the address could not be located
+          description: Address could not be located
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: No coordinates sent and the geocoding provider is unavailable
+          description: Geocoder unavailable; the message starts with "geocoding"
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-    get:
-      tags: [enderecos]
-      summary: List addresses belonging to the authenticated user
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/Endereco"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-  /enderecos/{id}:
-    get:
-      tags: [enderecos]
-      summary: Get an address by id
-      parameters:
-        - $ref: "#/components/parameters/EnderecoID"
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Endereco"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-    delete:
-      tags: [enderecos]
-      summary: Delete an address
-      parameters:
-        - $ref: "#/components/parameters/EnderecoID"
-      responses:
-        "204":
-          description: No Content
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /enderecos/{id}/pluvial-economy:
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /pluvial-economy:
     post:
       tags: [pluvial-economy]
-      summary: Calculate and persist monthly rainwater-capture savings for an address
-      parameters:
-        - $ref: "#/components/parameters/EnderecoID"
+      summary: Monthly rainwater capture over the last 12 months (litres = area_m2 × rainfall mm)
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PluvialEconomyCalculateRequest"
-      responses:
-        "201":
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PluvialEconomy"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "503":
-          description: No weather station registered yet
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    get:
-      tags: [pluvial-economy]
-      summary: Get the most recently calculated monthly rainwater-capture savings for an address
-      parameters:
-        - $ref: "#/components/parameters/EnderecoID"
+              $ref: "#/components/schemas/PluvialEconomyRequest"
       responses:
         "200":
           description: OK
@@ -182,56 +95,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PluvialEconomy"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-  /enderecos/{id}/solar-economy:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          description: No weather station registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /solar-economy:
     post:
       tags: [solar-economy]
-      summary: Estimate and persist monthly photovoltaic generation for an address
-      description: >
-        Uses the last 12 months of average daily global horizontal
-        irradiation from the nearest INMET station with solar data:
-        generated_kwh = system_kwp × avg_daily_kwh_m2 × days_in_month ×
-        (1 − loss_factor), with a fixed 15% loss. Panel tilt and orientation
-        are not modelled.
-      parameters:
-        - $ref: "#/components/parameters/EnderecoID"
+      summary: Monthly photovoltaic generation (system_kwp × avg_daily_kwh_m2 × days × 0.85, horizontal plane)
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SolarEconomyCalculateRequest"
-      responses:
-        "201":
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/SolarEconomy"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "503":
-          description: No weather station with solar data yet
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-    get:
-      tags: [solar-economy]
-      summary: Get the most recently calculated photovoltaic generation for an address
-      parameters:
-        - $ref: "#/components/parameters/EnderecoID"
+              $ref: "#/components/schemas/SolarEconomyRequest"
       responses:
         "200":
           description: OK
@@ -239,26 +122,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SolarEconomy"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "503":
+          description: No weather station with solar data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
-  parameters:
-    EnderecoID:
-      name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
   responses:
     BadRequest:
       description: Invalid request body
@@ -266,23 +140,8 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
-    Unauthorized:
-      description: Missing, invalid, revoked, or wrong-audience token
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/Error"
-    Forbidden:
-      description: >
-        Token lacks the permission this route needs (endereco:read for reads,
-        endereco:write to create/delete addresses, pluvial:calculate or
-        solar:calculate to run a calculation). Accounts without access to rain-saver carry none.
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/Error"
-    NotFound:
-      description: Resource not found (or not owned by the authenticated user)
+    TooManyRequests:
+      description: Rate limit of the client IP exceeded
       content:
         application/json:
           schema:
@@ -310,70 +169,28 @@ components:
       properties:
         error:
           type: string
-    EnderecoCreateRequest:
+    GeocodeRequest:
       type: object
       required: [logradouro, number]
+      description: cidade and estado are needed in practice; without them nothing is found.
       properties:
-        logradouro:
-          type: string
-        number:
-          type: string
-        bairro:
-          type: string
-        cep:
-          type: string
-        latitude:
-          type: number
-          format: double
-          minimum: -90
-          maximum: 90
-          description: Send together with longitude, or omit both to geocode
-        longitude:
-          type: number
-          format: double
-          minimum: -180
-          maximum: 180
-        cidade:
-          type: string
-        estado:
-          type: string
-    Endereco:
+        logradouro: {type: string, maxLength: 200}
+        number: {type: string, maxLength: 20}
+        bairro: {type: string, maxLength: 100}
+        cep: {type: string, maxLength: 20}
+        cidade: {type: string, maxLength: 100}
+        estado: {type: string, maxLength: 50}
+    Point:
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
-        user_id:
-          type: string
-          format: uuid
-        logradouro:
-          type: string
-        number:
-          type: string
-        bairro:
-          type: string
-        cep:
-          type: string
-        latitude:
-          type: number
-          format: double
-        longitude:
-          type: number
-          format: double
-        cidade:
-          type: string
-        estado:
-          type: string
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-    PluvialEconomyCalculateRequest:
+        latitude: {type: number, format: double}
+        longitude: {type: number, format: double}
+    PluvialEconomyRequest:
       type: object
-      required: [area_m2]
+      required: [latitude, longitude, area_m2]
       properties:
+        latitude: {type: number, format: double, minimum: -90, maximum: 90}
+        longitude: {type: number, format: double, minimum: -180, maximum: 180}
         area_m2:
           type: number
           format: double
@@ -396,12 +213,6 @@ components:
     PluvialEconomy:
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
-        endereco_id:
-          type: string
-          format: uuid
         area_m2:
           type: number
           format: double
@@ -420,15 +231,17 @@ components:
         distance_km:
           type: number
           format: double
-          description: Distance in km between the address and the station used
+          description: Distance in km between the coordinates and the station used
         monthly_captation:
           type: array
           items:
             $ref: "#/components/schemas/MonthlyCaptation"
-    SolarEconomyCalculateRequest:
+    SolarEconomyRequest:
       type: object
-      required: [panel_power_w, panel_count]
+      required: [latitude, longitude, panel_power_w, panel_count]
       properties:
+        latitude: {type: number, format: double, minimum: -90, maximum: 90}
+        longitude: {type: number, format: double, minimum: -180, maximum: 180}
         panel_power_w:
           type: number
           format: double
@@ -470,12 +283,6 @@ components:
     SolarEconomy:
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
-        endereco_id:
-          type: string
-          format: uuid
         panel_power_w:
           type: number
           format: double
@@ -504,7 +311,7 @@ components:
         distance_km:
           type: number
           format: double
-          description: Distance in km between the address and the station used
+          description: Distance in km between the coordinates and the station used
         total_kwh:
           type: number
           format: double
@@ -527,5 +334,3 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MonthlyGeneration"
-security:
-  - bearerAuth: []

@@ -8,11 +8,18 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/Davi-OS/rain-saver/internal/domain"
-	"github.com/Davi-OS/rain-saver/internal/repository"
 	"github.com/Davi-OS/rain-saver/internal/service"
 )
 
+// coordinates is embedded in the calculation requests. Pointers so that 0 is a
+// valid value but a missing field is not.
+type coordinates struct {
+	Latitude  *float64 `json:"latitude" binding:"required,gte=-90,lte=90"`
+	Longitude *float64 `json:"longitude" binding:"required,gte=-180,lte=180"`
+}
+
 type pluvialCalculationRequest struct {
+	coordinates
 	AreaM2 float64 `json:"area_m2" binding:"required,gt=0"`
 }
 
@@ -24,8 +31,6 @@ type monthlyCaptationResponse struct {
 }
 
 type pluvialEconomyResponse struct {
-	ID               string                     `json:"id"`
-	EnderecoID       string                     `json:"endereco_id"`
 	AreaM2           float64                    `json:"area_m2"`
 	PeriodStart      time.Time                  `json:"period_start"`
 	PeriodEnd        time.Time                  `json:"period_end"`
@@ -46,8 +51,6 @@ func pluvialEconomyToResponse(pe *domain.PluvialEconomy) pluvialEconomyResponse 
 		}
 	}
 	return pluvialEconomyResponse{
-		ID:               pe.ID,
-		EnderecoID:       pe.EnderecoID,
 		AreaM2:           pe.AreaM2,
 		PeriodStart:      pe.PeriodStart,
 		PeriodEnd:        pe.PeriodEnd,
@@ -59,45 +62,15 @@ func pluvialEconomyToResponse(pe *domain.PluvialEconomy) pluvialEconomyResponse 
 }
 
 func (s *Server) handleCalculatePluvialEconomy(c *gin.Context) {
-	userID, ok := UserIDFromContext(c)
-	if !ok {
-		writeError(c, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
 	var req pluvialCalculationRequest
 	if err := decodeJSON(c, &req); err != nil {
 		writeError(c, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	pe, err := s.pluvial.Calculate(c.Request.Context(), c.Param("id"), userID, req.AreaM2)
-	if errors.Is(err, service.ErrEnderecoNotFound) {
-		writeError(c, http.StatusNotFound, "endereco not found")
-		return
-	}
+	pe, err := s.pluvial.Calculate(c.Request.Context(), *req.Latitude, *req.Longitude, req.AreaM2)
 	if errors.Is(err, service.ErrNoStationAvailable) {
 		writeError(c, http.StatusServiceUnavailable, "no weather station available")
-		return
-	}
-	if err != nil {
-		writeError(c, http.StatusInternalServerError, "internal error")
-		return
-	}
-
-	writeJSON(c, http.StatusCreated, pluvialEconomyToResponse(pe))
-}
-
-func (s *Server) handleGetLatestPluvialEconomy(c *gin.Context) {
-	userID, ok := UserIDFromContext(c)
-	if !ok {
-		writeError(c, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
-	pe, err := s.pluvial.Latest(c.Request.Context(), c.Param("id"), userID)
-	if errors.Is(err, service.ErrEnderecoNotFound) || errors.Is(err, repository.ErrNotFound) {
-		writeError(c, http.StatusNotFound, "no pluvial economy calculated for this endereco")
 		return
 	}
 	if err != nil {
